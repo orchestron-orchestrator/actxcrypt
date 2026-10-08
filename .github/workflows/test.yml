@@ -12,6 +12,6 @@ jobs:
         with:
           channel: "tip"
       - name: Check out repository code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Build project
         run: acton build
