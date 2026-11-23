@@ -9,12 +9,39 @@
 
 #include <crypt.h>
 
+static struct B_ValueError xcryptQ_libQ_crypt_failed_error =
+    STATIC_EXCEPTION(B_ValueError, "crypt failed");
+static struct B_ValueError xcryptQ_libQ_negative_rounds_error =
+    STATIC_EXCEPTION(B_ValueError, "rounds must be non-negative");
+static struct B_ValueError xcryptQ_libQ_salt_too_long_error =
+    STATIC_EXCEPTION(B_ValueError, "salt too long");
+static struct B_ValueError xcryptQ_libQ_missing_bcrypt_ident_error =
+    STATIC_EXCEPTION(B_ValueError, "bcrypt ident must be set");
+static struct B_ValueError xcryptQ_libQ_internal_error =
+    STATIC_EXCEPTION(B_ValueError, "internal error");
+static struct B_ValueError xcryptQ_libQ_invalid_bcrypt_ident_error =
+    STATIC_EXCEPTION(B_ValueError, "invalid bcrypt ident");
+static struct B_ValueError xcryptQ_libQ_missing_salt_error =
+    STATIC_EXCEPTION(B_ValueError, "salt must be provided");
+static struct B_ValueError xcryptQ_libQ_bcrypt_2x_error =
+    STATIC_EXCEPTION(B_ValueError, "bcrypt ident 2x cannot be used for new hashes");
+static struct B_ValueError xcryptQ_libQ_bcrypt_rounds_error =
+    STATIC_EXCEPTION(B_ValueError, "bcrypt rounds must be between 4 and 31");
+static struct B_ValueError xcryptQ_libQ_scrypt_n_error =
+    STATIC_EXCEPTION(B_ValueError, "scrypt n must be a power of 2 greater than 1");
+static struct B_ValueError xcryptQ_libQ_scrypt_r_p_error =
+    STATIC_EXCEPTION(B_ValueError, "scrypt r and p must be positive");
+static struct B_ValueError xcryptQ_libQ_scrypt_r_p_product_error =
+    STATIC_EXCEPTION(B_ValueError, "scrypt requires r * p < 2^30");
+static struct B_ValueError xcryptQ_libQ_scrypt_dklen_error =
+    STATIC_EXCEPTION(B_ValueError, "scrypt dklen must be positive");
+static struct B_ValueError xcryptQ_libQ_scrypt_dklen_too_large_error =
+    STATIC_EXCEPTION(B_ValueError, "scrypt dklen is too large");
+static struct B_MemoryError xcryptQ_libQ_scrypt_allocation_error =
+    STATIC_EXCEPTION(B_MemoryError, "Unable to allocate scrypt output");
+
 void xcryptQ_libQ___ext_init__() {
     // NOP
-}
-
-static void xcrypt__raise_value_error(const char *msg) {
-    $RAISE((B_BaseException)B_ValueErrorG_new(to$str((char *)msg)));
 }
 
 static B_str xcrypt__crypt(const char *phrase, const char *setting) {
@@ -25,12 +52,12 @@ static B_str xcrypt__crypt(const char *phrase, const char *setting) {
     if (result == NULL) {
         char buf[256];
         snprintf(buf, sizeof(buf), "crypt failed: %s", strerror(errno));
-        xcrypt__raise_value_error(buf);
+        RAISE(B_ValueError, actStrFromCStringCopy(buf));
     }
     if (result[0] == '*') {
-        xcrypt__raise_value_error("crypt failed");
+        RAISE_EXC(&xcryptQ_libQ_crypt_failed_error);
     }
-    return to$str(result);
+    return actStrFromCStringCopy(result);
 }
 
 static const char *xcrypt__build_setting(const char *prefix,
@@ -39,7 +66,7 @@ static const char *xcrypt__build_setting(const char *prefix,
                                          char *buffer,
                                          size_t buffer_len) {
     if (rounds < 0) {
-        xcrypt__raise_value_error("rounds must be non-negative");
+        RAISE_EXC(&xcryptQ_libQ_negative_rounds_error);
     }
     const size_t prefix_len = strlen(prefix);
     if (strncmp(salt_or_setting, prefix, prefix_len) == 0) {
@@ -50,12 +77,12 @@ static const char *xcrypt__build_setting(const char *prefix,
         int n = snprintf(buffer, buffer_len, "%srounds=%ld$%s",
                          prefix, rounds, salt_or_setting);
         if (n < 0 || (size_t)n >= buffer_len) {
-            xcrypt__raise_value_error("salt too long");
+            RAISE_EXC(&xcryptQ_libQ_salt_too_long_error);
         }
     } else {
         int n = snprintf(buffer, buffer_len, "%s%s", prefix, salt_or_setting);
         if (n < 0 || (size_t)n >= buffer_len) {
-            xcrypt__raise_value_error("salt too long");
+            RAISE_EXC(&xcryptQ_libQ_salt_too_long_error);
         }
     }
 
@@ -68,10 +95,10 @@ static const char *xcrypt__normalize_bcrypt_ident(const char *ident,
                                                   char *out,
                                                   size_t out_len) {
     if (ident == NULL) {
-        xcrypt__raise_value_error("bcrypt ident must be set");
+        RAISE_EXC(&xcryptQ_libQ_missing_bcrypt_ident_error);
     }
     if (out_len < 3) {
-        xcrypt__raise_value_error("internal error");
+        RAISE_EXC(&xcryptQ_libQ_internal_error);
     }
     size_t len = strlen(ident);
     if (len == 4 && ident[0] == '$' && ident[1] == '2' && ident[3] == '$') {
@@ -83,10 +110,10 @@ static const char *xcrypt__normalize_bcrypt_ident(const char *ident,
         out[1] = ident[1];
         out[2] = '\0';
     } else {
-        xcrypt__raise_value_error("invalid bcrypt ident");
+        RAISE_EXC(&xcryptQ_libQ_invalid_bcrypt_ident_error);
     }
     if (!(out[1] == 'a' || out[1] == 'b' || out[1] == 'x' || out[1] == 'y')) {
-        xcrypt__raise_value_error("invalid bcrypt ident");
+        RAISE_EXC(&xcryptQ_libQ_invalid_bcrypt_ident_error);
     }
     return out;
 }
@@ -97,10 +124,10 @@ static const char *xcrypt__build_setting_bcrypt(const char *salt_or_setting,
                                                 char *buffer,
                                                 size_t buffer_len) {
     if (rounds < 0) {
-        xcrypt__raise_value_error("rounds must be non-negative");
+        RAISE_EXC(&xcryptQ_libQ_negative_rounds_error);
     }
     if (salt_or_setting == NULL) {
-        xcrypt__raise_value_error("salt must be provided");
+        RAISE_EXC(&xcryptQ_libQ_missing_salt_error);
     }
     if (strncmp(salt_or_setting, "$2", 2) == 0) {
         return salt_or_setting;
@@ -109,19 +136,19 @@ static const char *xcrypt__build_setting_bcrypt(const char *salt_or_setting,
     char ident_buf[3];
     const char *ident_norm = xcrypt__normalize_bcrypt_ident(ident, ident_buf, sizeof(ident_buf));
     if (ident_norm[1] == 'x') {
-        xcrypt__raise_value_error("bcrypt ident 2x cannot be used for new hashes");
+        RAISE_EXC(&xcryptQ_libQ_bcrypt_2x_error);
     }
     if (rounds == 0) {
         rounds = 5;
     }
     if (rounds < 4 || rounds > 31) {
-        xcrypt__raise_value_error("bcrypt rounds must be between 4 and 31");
+        RAISE_EXC(&xcryptQ_libQ_bcrypt_rounds_error);
     }
 
     int n = snprintf(buffer, buffer_len, "$%s$%02ld$%s",
                      ident_norm, rounds, salt_or_setting);
     if (n < 0 || (size_t)n >= buffer_len) {
-        xcrypt__raise_value_error("salt too long");
+        RAISE_EXC(&xcryptQ_libQ_salt_too_long_error);
     }
 
     return buffer;
@@ -131,7 +158,7 @@ static B_str xcrypt__gensalt_bcrypt(long rounds, const char *ident) {
     char ident_buf[3];
     const char *ident_norm = xcrypt__normalize_bcrypt_ident(ident, ident_buf, sizeof(ident_buf));
     if (ident_norm[1] == 'x') {
-        xcrypt__raise_value_error("bcrypt ident 2x cannot be used for new hashes");
+        RAISE_EXC(&xcryptQ_libQ_bcrypt_2x_error);
     }
     char prefix[5] = { '$', '2', ident_norm[1], '$', '\0' };
     return xcrypt__gensalt(prefix, rounds);
@@ -193,7 +220,7 @@ B_str xcryptQ_libQ__crypt_bcrypt(B_str phrase, B_str salt_or_setting, int64_t ro
 
 static B_str xcrypt__gensalt(const char *prefix, long rounds) {
     if (rounds < 0) {
-        xcrypt__raise_value_error("rounds must be non-negative");
+        RAISE_EXC(&xcryptQ_libQ_negative_rounds_error);
     }
     uint8_t rbytes[16];
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
@@ -203,14 +230,14 @@ static B_str xcrypt__gensalt(const char *prefix, long rounds) {
     if (fd < 0) {
         char buf[256];
         snprintf(buf, sizeof(buf), "gensalt failed: %s", strerror(errno));
-        xcrypt__raise_value_error(buf);
+        RAISE(B_ValueError, actStrFromCStringCopy(buf));
     }
     ssize_t nread = read(fd, rbytes, sizeof(rbytes));
     close(fd);
     if (nread < 0 || (size_t)nread != sizeof(rbytes)) {
         char buf[256];
         snprintf(buf, sizeof(buf), "gensalt failed: %s", strerror(errno));
-        xcrypt__raise_value_error(buf);
+        RAISE(B_ValueError, actStrFromCStringCopy(buf));
     }
 #endif
     char output[CRYPT_GENSALT_OUTPUT_SIZE];
@@ -220,9 +247,9 @@ static B_str xcrypt__gensalt(const char *prefix, long rounds) {
     if (result == NULL || result[0] == '*') {
         char buf[256];
         snprintf(buf, sizeof(buf), "gensalt failed: %s", strerror(errno));
-        xcrypt__raise_value_error(buf);
+        RAISE(B_ValueError, actStrFromCStringCopy(buf));
     }
-    return to$str(result);
+    return actStrFromCStringCopy(result);
 }
 
 B_str xcryptQ_libQ__gensalt_sha256(int64_t rounds) {
@@ -245,19 +272,25 @@ B_str xcryptQ_libQ__gensalt_bcrypt(int64_t rounds, B_str ident) {
 B_bytes xcryptQ_libQ_scrypt(B_bytes phrase, B_bytes salt,
                            int64_t n, int64_t r, int64_t p, int64_t dklen) {
     if (n < 2 || (n & (n - 1)) != 0) {
-        xcrypt__raise_value_error("scrypt n must be a power of 2 greater than 1");
+        RAISE_EXC(&xcryptQ_libQ_scrypt_n_error);
     }
     if (r <= 0 || p <= 0) {
-        xcrypt__raise_value_error("scrypt r and p must be positive");
+        RAISE_EXC(&xcryptQ_libQ_scrypt_r_p_error);
     }
     if ((uint64_t)r * (uint64_t)p >= (1ULL << 30)) {
-        xcrypt__raise_value_error("scrypt requires r * p < 2^30");
+        RAISE_EXC(&xcryptQ_libQ_scrypt_r_p_product_error);
     }
     if (dklen <= 0) {
-        xcrypt__raise_value_error("scrypt dklen must be positive");
+        RAISE_EXC(&xcryptQ_libQ_scrypt_dklen_error);
+    }
+    if (dklen > (int64_t)UINT32_MAX * 32 || (uint64_t)dklen > SIZE_MAX) {
+        RAISE_EXC(&xcryptQ_libQ_scrypt_dklen_too_large_error);
     }
 
-    uint8_t *out = (uint8_t *)acton_malloc((size_t)dklen);
+    uint8_t *out = acton_malloc_atomic((size_t)dklen);
+    if (out == NULL) {
+        RAISE_EXC(&xcryptQ_libQ_scrypt_allocation_error);
+    }
     int rc = crypto_scrypt((const uint8_t *)fromB_bytes(phrase), (size_t)phrase->nbytes,
                            (const uint8_t *)fromB_bytes(salt), (size_t)salt->nbytes,
                            (uint64_t)n, (uint32_t)r, (uint32_t)p,
@@ -265,7 +298,7 @@ B_bytes xcryptQ_libQ_scrypt(B_bytes phrase, B_bytes salt,
     if (rc != 0) {
         char buf[128];
         snprintf(buf, sizeof(buf), "scrypt failed: %s", strerror(errno));
-        xcrypt__raise_value_error(buf);
+        RAISE(B_ValueError, actStrFromCStringCopy(buf));
     }
-    return to$bytesD_len((char *)out, (int)dklen);
+    return actBytesFromCStringLength((char *)out, dklen);
 }
