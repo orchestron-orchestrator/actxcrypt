@@ -161,3 +161,28 @@ def _test_scrypt_invalid_n():
         testing.assertTrue(False)
     except ValueError:
         pass
+
+def _test_nul_in_arguments():
+    # crypt takes C strings, so a NUL raises instead of cutting the argument
+    # short: "ab\x00c" would hash as "ab"
+    def raised(f: mut() -> str) -> str:
+        try:
+            f()
+        except ValueError as e:
+            return e.error_message
+        return "no ValueError"
+
+    phrase = "phrase contains a NUL byte"
+    testing.assertEqual(raised(lambda: crypt("ab\x00c", "$5$saltstring")), phrase)
+    testing.assertEqual(raised(lambda: crypt_sha256("ab\x00c", "saltstring")), phrase)
+    testing.assertEqual(raised(lambda: crypt_sha512("ab\x00c", "saltstring")), phrase)
+    testing.assertEqual(raised(lambda: crypt_md5("ab\x00c", "saltstring")), phrase)
+    testing.assertEqual(raised(lambda: crypt_bcrypt("ab\x00c", "abcdefghijklmnopqrstuu", 4, "2y")), phrase)
+    testing.assertEqual(raised(lambda: crypt("abc", "$5$salt\x00string")), "setting contains a NUL byte")
+    salt = "salt or setting contains a NUL byte"
+    testing.assertEqual(raised(lambda: crypt_sha256("abc", "salt\x00string")), salt)
+    testing.assertEqual(raised(lambda: crypt_sha512("abc", "salt\x00string")), salt)
+    testing.assertEqual(raised(lambda: crypt_md5("abc", "salt\x00string")), salt)
+    ident = "bcrypt ident contains a NUL byte"
+    testing.assertEqual(raised(lambda: crypt_bcrypt("abc", "abcdefghijklmnopqrstuu", 4, "2\x00b")), ident)
+    testing.assertEqual(raised(lambda: gensalt_bcrypt(4, "2\x00b")), ident)

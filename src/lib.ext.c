@@ -9,6 +9,16 @@
 
 #include <crypt.h>
 
+// crypt takes C strings, which end at a NUL, so a NUL in an argument raises
+// instead of cutting the argument short
+static struct B_ValueError xcryptQ_libQ_phrase_nul_error =
+    STATIC_EXCEPTION(B_ValueError, "phrase contains a NUL byte");
+static struct B_ValueError xcryptQ_libQ_setting_nul_error =
+    STATIC_EXCEPTION(B_ValueError, "setting contains a NUL byte");
+static struct B_ValueError xcryptQ_libQ_salt_or_setting_nul_error =
+    STATIC_EXCEPTION(B_ValueError, "salt or setting contains a NUL byte");
+static struct B_ValueError xcryptQ_libQ_ident_nul_error =
+    STATIC_EXCEPTION(B_ValueError, "bcrypt ident contains a NUL byte");
 static struct B_ValueError xcryptQ_libQ_crypt_failed_error =
     STATIC_EXCEPTION(B_ValueError, "crypt failed");
 static struct B_ValueError xcryptQ_libQ_negative_rounds_error =
@@ -165,8 +175,8 @@ static B_str xcrypt__gensalt_bcrypt(long rounds, const char *ident) {
 }
 
 B_str xcryptQ_libQ_crypt(B_str phrase, B_str setting) {
-    const char *phrase_c = (const char *)fromB_str(phrase);
-    const char *setting_c = (const char *)fromB_str(setting);
+    const char *phrase_c = actStrToCString(phrase, &xcryptQ_libQ_phrase_nul_error);
+    const char *setting_c = actStrToCString(setting, &xcryptQ_libQ_setting_nul_error);
     return xcrypt__crypt(phrase_c, setting_c);
 }
 
@@ -174,48 +184,48 @@ B_str xcryptQ_libQ__crypt_sha256(B_str phrase, B_str salt_or_setting, int64_t ro
     char setting_buf[CRYPT_GENSALT_OUTPUT_SIZE];
     const char *setting = xcrypt__build_setting(
         "$5$",
-        (const char *)fromB_str(salt_or_setting),
+        actStrToCString(salt_or_setting, &xcryptQ_libQ_salt_or_setting_nul_error),
         (long)rounds,
         setting_buf,
         sizeof(setting_buf)
     );
-    return xcrypt__crypt((const char *)fromB_str(phrase), setting);
+    return xcrypt__crypt(actStrToCString(phrase, &xcryptQ_libQ_phrase_nul_error), setting);
 }
 
 B_str xcryptQ_libQ__crypt_sha512(B_str phrase, B_str salt_or_setting, int64_t rounds) {
     char setting_buf[CRYPT_GENSALT_OUTPUT_SIZE];
     const char *setting = xcrypt__build_setting(
         "$6$",
-        (const char *)fromB_str(salt_or_setting),
+        actStrToCString(salt_or_setting, &xcryptQ_libQ_salt_or_setting_nul_error),
         (long)rounds,
         setting_buf,
         sizeof(setting_buf)
     );
-    return xcrypt__crypt((const char *)fromB_str(phrase), setting);
+    return xcrypt__crypt(actStrToCString(phrase, &xcryptQ_libQ_phrase_nul_error), setting);
 }
 
 B_str xcryptQ_libQ__crypt_md5(B_str phrase, B_str salt_or_setting) {
     char setting_buf[CRYPT_GENSALT_OUTPUT_SIZE];
     const char *setting = xcrypt__build_setting(
         "$1$",
-        (const char *)fromB_str(salt_or_setting),
+        actStrToCString(salt_or_setting, &xcryptQ_libQ_salt_or_setting_nul_error),
         0,
         setting_buf,
         sizeof(setting_buf)
     );
-    return xcrypt__crypt((const char *)fromB_str(phrase), setting);
+    return xcrypt__crypt(actStrToCString(phrase, &xcryptQ_libQ_phrase_nul_error), setting);
 }
 
 B_str xcryptQ_libQ__crypt_bcrypt(B_str phrase, B_str salt_or_setting, int64_t rounds, B_str ident) {
     char setting_buf[CRYPT_GENSALT_OUTPUT_SIZE];
     const char *setting = xcrypt__build_setting_bcrypt(
-        (const char *)fromB_str(salt_or_setting),
+        actStrToCString(salt_or_setting, &xcryptQ_libQ_salt_or_setting_nul_error),
         (long)rounds,
-        (const char *)fromB_str(ident),
+        actStrToCString(ident, &xcryptQ_libQ_ident_nul_error),
         setting_buf,
         sizeof(setting_buf)
     );
-    return xcrypt__crypt((const char *)fromB_str(phrase), setting);
+    return xcrypt__crypt(actStrToCString(phrase, &xcryptQ_libQ_phrase_nul_error), setting);
 }
 
 static B_str xcrypt__gensalt(const char *prefix, long rounds) {
@@ -265,7 +275,7 @@ B_str xcryptQ_libQ__gensalt_md5() {
 }
 
 B_str xcryptQ_libQ__gensalt_bcrypt(int64_t rounds, B_str ident) {
-    return xcrypt__gensalt_bcrypt((long)rounds, (const char *)fromB_str(ident));
+    return xcrypt__gensalt_bcrypt((long)rounds, actStrToCString(ident, &xcryptQ_libQ_ident_nul_error));
 }
 
 // Raw scrypt KDF.  n must be a power of 2 > 1; r * p < 2^30; dklen <= (2^32 - 1) * 32.
