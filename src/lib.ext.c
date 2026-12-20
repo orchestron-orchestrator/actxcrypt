@@ -47,8 +47,16 @@ static struct B_ValueError xcryptQ_libQ_scrypt_dklen_error =
     STATIC_EXCEPTION(B_ValueError, "scrypt dklen must be positive");
 static struct B_ValueError xcryptQ_libQ_scrypt_dklen_too_large_error =
     STATIC_EXCEPTION(B_ValueError, "scrypt dklen is too large");
-static struct B_MemoryError xcryptQ_libQ_scrypt_allocation_error =
-    STATIC_EXCEPTION(B_MemoryError, "Unable to allocate scrypt output");
+
+// Wipes and frees a copy that may hold a secret
+static void free_secret(unsigned char *copy, size_t len) {
+    if (copy == NULL)
+        return;
+    volatile unsigned char *p = copy;
+    while (len-- > 0)
+        *p++ = 0;
+    free(copy);
+}
 
 void xcryptQ_libQ___ext_init__() {
     // NOP
@@ -297,18 +305,36 @@ B_bytes xcryptQ_libQ_scrypt(B_bytes phrase, B_bytes salt,
         RAISE_EXC(&xcryptQ_libQ_scrypt_dklen_too_large_error);
     }
 
-    uint8_t *out = acton_malloc_atomic((size_t)dklen);
-    if (out == NULL) {
-        RAISE_EXC(&xcryptQ_libQ_scrypt_allocation_error);
-    }
-    int rc = crypto_scrypt((const uint8_t *)fromB_bytes(phrase), (size_t)phrase->nbytes,
-                           (const uint8_t *)fromB_bytes(salt), (size_t)salt->nbytes,
+    // scrypt writes all dklen bytes, so the result is written in place
+    B_bytes res = actBytesUnfilled(dklen);
+    int rc = 0;
+    int err = 0;
+    // A node is read from a malloc'd copy, which the handler wipes and frees
+    // if the other copy cannot be made. The copies are assigned after the
+    // setjmp of $PUSH and read in the handler, thus volatile.
+    unsigned char *volatile copies[2] = {NULL, NULL};
+    struct JumpBuf frame;
+    if ($PUSH(&frame)) {
+        const uint8_t *phrase_bytes = actBytesRead(phrase, &copies[0]);
+        const uint8_t *salt_bytes = actBytesRead(salt, &copies[1]);
+        rc = crypto_scrypt(phrase_bytes, (size_t)phrase->nbytes,
+                           salt_bytes, (size_t)salt->nbytes,
                            (uint64_t)n, (uint32_t)r, (uint32_t)p,
-                           out, (size_t)dklen);
+                           res->bytes, (size_t)dklen);
+        err = errno;
+        $DROP();
+    } else {
+        B_BaseException ex = $POP();
+        free_secret(copies[0], (size_t)phrase->nbytes);
+        free(copies[1]);
+        $RAISE(ex);
+    }
+    free_secret(copies[0], (size_t)phrase->nbytes);
+    free(copies[1]);
     if (rc != 0) {
         char buf[128];
-        snprintf(buf, sizeof(buf), "scrypt failed: %s", strerror(errno));
+        snprintf(buf, sizeof(buf), "scrypt failed: %s", strerror(err));
         RAISE(B_ValueError, actStrFromCStringCopy(buf));
     }
-    return actBytesFromCStringLength((char *)out, dklen);
+    return res;
 }

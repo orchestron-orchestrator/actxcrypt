@@ -155,6 +155,13 @@ def _test_scrypt_rfc7914_password():
     expected: bytes = b"\xfd\xba\xbe\x1c\x9d\x34\x72\x00\x78\x56\xe7\x19\x0d\x01\xe9\xfe\x7c\x6a\xd7\xcb\xc8\x23\x78\x30\xe7\x73\x76\x63\x4b\x37\x31\x62\x2e\xaf\x30\xd9\x2e\x22\xa3\x88\x6f\xf1\x09\x27\x9d\x98\x30\xda\xc7\x27\xaf\xb9\x4a\x83\xee\x6d\x83\x60\xcb\xdf\xa2\xcc\x06\x40"
     testing.assertEqual(out, expected)
 
+def _test_scrypt_concatenated():
+    # A phrase and a salt made by concatenation give the key of their flat
+    # copies
+    phrase = b"pass" * 300 + b"word"
+    salt = b"Na" * 600 + b"Cl"
+    testing.assertEqual(scrypt(phrase, salt, 16, 1, 1, 64), scrypt(bytes(phrase), bytes(salt), 16, 1, 1, 64))
+
 def _test_scrypt_invalid_n():
     try:
         _ignored: bytes = scrypt(b"x", b"y", 15, 1, 1, 32)
